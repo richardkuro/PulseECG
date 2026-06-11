@@ -1,0 +1,6 @@
+{
+  "name": "PulseECG",
+  "description": "Batch ECG telemetry analytics platform with Pan-Tompkins peak detection, RMSSD HRV calculations, morphological classification, and Gemini AI clinical reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
