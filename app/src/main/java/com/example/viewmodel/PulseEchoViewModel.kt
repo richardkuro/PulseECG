@@ -10,6 +10,9 @@ import com.example.api.Content
 import com.example.api.GeminiClient
 import com.example.api.GenerateContentRequest
 import com.example.api.Part
+import com.example.bluetooth.BLEManager
+import com.example.bluetooth.BleConnectionState
+import com.example.bluetooth.BleDevice
 import com.example.classifier.BeatClassifier
 import com.example.data.AppDatabase
 import com.example.data.SessionEntity
@@ -35,6 +38,34 @@ sealed class ConnectionStatus {
 }
 
 class PulseEchoViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val bleManager = BLEManager(application)
+    val bleDiscoveredDevices: StateFlow<List<BleDevice>> = bleManager.discoveredDevices
+    val bleConnectionState: StateFlow<BleConnectionState> = bleManager.connectionState
+    val bleConnectedDevice: StateFlow<BleDevice?> = bleManager.connectedDevice
+
+    fun startBleScan() {
+        bleManager.startScan()
+    }
+
+    fun stopBleScan() {
+        bleManager.stopScan()
+    }
+
+    fun connectBleDevice(device: BleDevice) {
+        bleManager.connectDevice(device) {
+            _status.value = ConnectionStatus.Connected
+        }
+    }
+
+    fun disconnectBleDevice() {
+        bleManager.disconnectDevice()
+        _status.value = ConnectionStatus.Disconnected
+    }
+
+    fun hasBlePermissions(): Boolean {
+        return bleManager.hasBluetoothPermissions()
+    }
 
     private val repository: SessionRepository
     private val sharedPrefs = application.getSharedPreferences("pulseecho_prefs", Context.MODE_PRIVATE)
@@ -113,8 +144,11 @@ class PulseEchoViewModel(application: Application) : AndroidViewModel(applicatio
         phaseIndex = 0L
 
         viewModelScope.launch {
-            // Simulate scans for a tiny bit then connect
-            delay(1200)
+            if (bleConnectedDevice.value == null) {
+                // Auto connect virtual simulator link if no hardware paired
+                connectBleDevice(BleDevice("PulseECG Simulator Link", "00:11:22:33:44:55", -30, isMock = true))
+                delay(800)
+            }
             _status.value = ConnectionStatus.Connected
             _isRunning.value = true
 
@@ -177,7 +211,11 @@ class PulseEchoViewModel(application: Application) : AndroidViewModel(applicatio
         if (rawSignals.size < 250) {
             withContext(Dispatchers.Main) {
                 _status.value = ConnectionStatus.Disconnected
-                // Note: Simply log or handle quietly
+                android.widget.Toast.makeText(
+                    getApplication(),
+                    "Telemetry collection was too brief (needs at least 250 readings or 1s to process).",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
             }
             return@launch
         }

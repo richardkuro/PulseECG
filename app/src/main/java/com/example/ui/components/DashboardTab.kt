@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -51,8 +55,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.bluetooth.BleConnectionState
+import com.example.bluetooth.BleDevice
 import com.example.viewmodel.ConnectionStatus
 import com.example.viewmodel.PulseEchoViewModel
 
@@ -132,9 +139,10 @@ fun DashboardTab(viewModel: PulseEchoViewModel) {
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        val connectedDev by viewModel.bleConnectedDevice.collectAsState()
                         Text(
-                            text = "Acquire 1-lead virtual simulated hardware readings at 250Hz",
-                            color = Color(0xFFA1A1AA),
+                            text = if (connectedDev != null) "Linked: ${connectedDev?.name}" else "Acquire 1-lead virtual simulated hardware readings at 250Hz",
+                            color = if (connectedDev != null) Color(0xFF10B981) else Color(0xFFA1A1AA),
                             fontSize = 12.sp,
                             modifier = Modifier.padding(top = 2.dp)
                         )
@@ -375,6 +383,360 @@ fun DashboardTab(viewModel: PulseEchoViewModel) {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Bluetooth Hardware Connection Control Center
+            val bleState by viewModel.bleConnectionState.collectAsState()
+            val bleDevice by viewModel.bleConnectedDevice.collectAsState()
+            val bleDevicesList by viewModel.bleDiscoveredDevices.collectAsState()
+            var hasPermissionsState by remember { mutableStateOf(viewModel.hasBlePermissions()) }
+
+            val permissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) { results ->
+                hasPermissionsState = viewModel.hasBlePermissions()
+                if (hasPermissionsState) {
+                    viewModel.startBleScan()
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF18181B), shape = RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0xFF27272A), shape = RoundedCornerShape(12.dp))
+                    .padding(16.dp)
+                    .testTag("ble_connection_card")
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Header with Bluetooth symbol
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(Color(0xFFEF4444).copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "ᛒ",
+                                    color = Color(0xFFEF4444),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Bluetooth Low Energy (BLE)",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Link real-time medical sensor electrodes",
+                                    color = Color(0xFFA1A1AA),
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+
+                        // State label
+                        val badgeLabel = when (bleState) {
+                            BleConnectionState.Disconnected -> "Disconnected"
+                            BleConnectionState.Scanning -> "Scanning..."
+                            BleConnectionState.Connecting -> "Connecting..."
+                            BleConnectionState.Connected -> "Connected"
+                        }
+                        val badgeColor = when (bleState) {
+                            BleConnectionState.Disconnected -> Color(0xFF71717A)
+                            BleConnectionState.Scanning -> Color(0xFF3B82F6)
+                            BleConnectionState.Connecting -> Color(0xFFF59E0B)
+                            BleConnectionState.Connected -> Color(0xFF10B981)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .background(badgeColor.copy(alpha = 0.1f), shape = RoundedCornerShape(50.dp))
+                                .border(1.dp, badgeColor.copy(alpha = 0.3f), shape = RoundedCornerShape(50.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = badgeLabel.uppercase(),
+                                color = badgeColor,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+
+                    if (!hasPermissionsState) {
+                        // Request Permission message
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF09090B), shape = RoundedCornerShape(8.dp))
+                                .padding(12.dp)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Bluetooth scanning requires system permission to look for devices.",
+                                    color = Color(0xFFA1A1AA),
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Button(
+                                    onClick = {
+                                        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            arrayOf(
+                                                Manifest.permission.BLUETOOTH_SCAN,
+                                                Manifest.permission.BLUETOOTH_CONNECT,
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        } else {
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        }
+                                        permissionLauncher.launch(permissions)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFEF4444),
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .testTag("request_ble_permission_btn")
+                                ) {
+                                    Text("Grant Permission", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        // Permissions granted: Scanning controls
+                        when (bleState) {
+                            BleConnectionState.Disconnected -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Pair with nearby clinical strap or patch sensors.",
+                                        color = Color(0xFFA1A1AA),
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = { viewModel.startBleScan() },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFFEF4444),
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .height(36.dp)
+                                            .testTag("scan_ble_btn")
+                                    ) {
+                                        Text("Scan Devices", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            BleConnectionState.Scanning -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Searching virtual & physical medical channels...",
+                                            color = Color(0xFF3B82F6),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Button(
+                                            onClick = { viewModel.stopBleScan() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF27272A),
+                                                contentColor = Color.White
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .height(32.dp)
+                                                .testTag("stop_ble_scan_btn")
+                                        ) {
+                                            Text("Stop Scan", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0xFF09090B), shape = RoundedCornerShape(8.dp))
+                                            .border(1.dp, Color(0xFF27272A), shape = RoundedCornerShape(8.dp))
+                                            .padding(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (bleDevicesList.isEmpty()) {
+                                            Text(
+                                                text = "Searching...",
+                                                color = Color(0xFF71717A),
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.padding(12.dp)
+                                            )
+                                        } else {
+                                            bleDevicesList.forEach { dev ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable { viewModel.connectBleDevice(dev) }
+                                                        .padding(10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            Text(
+                                                                text = dev.name,
+                                                                color = Color.White,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                            if (dev.isMock) {
+                                                                Text(
+                                                                    text = "SIMULATOR",
+                                                                    color = Color(0xFF71717A),
+                                                                    fontSize = 8.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    modifier = Modifier
+                                                                        .background(Color(0xFF27272A), shape = RoundedCornerShape(4.dp))
+                                                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = dev.address,
+                                                            color = Color(0xFF71717A),
+                                                            fontSize = 10.sp,
+                                                            fontFamily = FontFamily.Monospace
+                                                        )
+                                                    }
+
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "${dev.rssi} dBm",
+                                                            color = Color(0xFFA1A1AA),
+                                                            fontSize = 10.sp,
+                                                            fontFamily = FontFamily.Monospace
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .width(12.dp)
+                                                                .height(8.dp)
+                                                                .background(Color(0xFF10B981).copy(alpha = 0.8f), shape = RoundedCornerShape(1.dp))
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            BleConnectionState.Connecting -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF09090B), shape = RoundedCornerShape(8.dp))
+                                        .padding(16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Connecting to device...",
+                                            color = Color(0xFFF59E0B),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Exchanging GATT attributes and configuring server...",
+                                            color = Color(0xFF71717A),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
+                            BleConnectionState.Connected -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF10B981).copy(alpha = 0.08f), shape = RoundedCornerShape(8.dp))
+                                        .border(1.dp, Color(0xFF10B981).copy(alpha = 0.25f), shape = RoundedCornerShape(8.dp))
+                                        .padding(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "ACTIVE TELEMETRY LINK",
+                                                color = Color(0xFF10B981),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                            Text(
+                                                text = bleDevice?.name ?: "PulseECG Sensor Link",
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "Address: ${bleDevice?.address} • RSSI: ${bleDevice?.rssi} dBm",
+                                                color = Color(0xFFA1A1AA),
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { viewModel.disconnectBleDevice() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color.White.copy(alpha = 0.12f),
+                                                contentColor = Color.White
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .height(34.dp)
+                                                .testTag("disconnect_ble_btn")
+                                        ) {
+                                            Text("Disconnect", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Setup Google AI Studio Secrets Panel
             Box(
                 modifier = Modifier
